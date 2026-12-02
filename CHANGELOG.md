@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.6 (2026-12-02)
+
+- **The Windows tray menu stays open after `Kiểm tra bản mới`:** it shows `Đang kiểm tra…`, then `Đang tải bản mới…`, and updates itself until the answer comes, so `Khởi động lại để cập nhật lên X.Y.Z` can be clicked in place. A click elsewhere or Esc closes it as before.
+
 ## 0.4.5 (2026-12-02)
 
 - **The Windows tray menu shows what the update check is doing:** a grayed line under the update item says `Đang kiểm tra…`, `Đang tải bản mới…`, `Đang dùng bản mới nhất.` or why it failed, so the answer is visible even when Windows hides notifications (Do not disturb). Once a version is downloaded the item itself reads `Khởi động lại để cập nhật lên X.Y.Z`.

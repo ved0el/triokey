@@ -877,6 +877,11 @@ button, and since the menu has no status line the answer comes as a notification
 latest, could not check, or the version found, whose own notification is the one shown). Windows hides
 notifications under Do not disturb, so the menu says it too: the grayed status line (section 2.7) shows
 `Đang kiểm tra…` and then `Đang tải bản mới…` while a check the person asked for runs, and its answer afterwards.
+A check (or the admin copy's install) clicked in the menu does not close it for good: `menu` shows it again at the
+same point while the updater is busy (`update::busy`), and each new status while it is open (`WM_APP_UPDATE`) closes
+it with `EndMenu` and shows it again as it is now. So the person watches `Đang kiểm tra…`, `Đang tải bản mới…` and
+then clicks `Khởi động lại để cập nhật lên X.Y.Z` in place; a click elsewhere or Esc closes it as usual. `check_now`
+and the install click set the status before they wake the updater, so its answer cannot be overwritten.
 
 ### 9.5 What is not protected against
 

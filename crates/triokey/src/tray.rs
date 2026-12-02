@@ -2,7 +2,7 @@
 //! taskbar theme; menu Tiếng Việt · Cài đặt… · Khởi động lại · Thoát (docs/ARCHITECTURE.md, 2.7 Tray menu).
 
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
 use triokey_shared::glyph::{self, Glyph};
@@ -54,6 +54,9 @@ const MUTEX: &str = r"Local\triokey-single-instance";
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
 static HWND_TRAY: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
+/// The tray menu is open; it was closed to be shown again with a new update status (`menu`).
+static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+static REFRESH: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 /// V, E as HICON values for the current taskbar theme (raw pointers are not `Sync`).
 static ICONS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
@@ -238,6 +241,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 balloon(hwnd, &title, &text);
             }
             settings_ui::sync_update();
+            // the open menu shows the new status: `menu` opens it again
+            if MENU_OPEN.load(Relaxed) {
+                REFRESH.store(true, Relaxed);
+                EndMenu();
+            }
             0
         }
         // after an update; if the new copy does not start, this one keeps running and the new version waits for the next start
@@ -284,7 +292,38 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
+/// A check or an install started from the menu keeps it open: `menu` shows it again, and each new update status while
+/// it is open closes it (`EndMenu`) to show it again as it is now, so the answer and the restart are seen and clicked in
+/// place (docs/ARCHITECTURE.md, 2.7 Tray menu). Tray thread only.
 unsafe fn menu(hwnd: HWND) {
+    let mut pt = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    loop {
+        MENU_OPEN.store(true, Relaxed);
+        let cmd = track(hwnd, pt);
+        MENU_OPEN.store(false, Relaxed);
+        if REFRESH.swap(false, Relaxed) && cmd == 0 {
+            continue;
+        }
+        match cmd {
+            ID_TOGGLE => app::toggle(),
+            ID_SETTINGS => settings_ui::open(),
+            ID_UPDATE => update::click(),
+            ID_CHECK => update::check_from_menu(),
+            ID_RESTART => restart_now(hwnd),
+            ID_QUIT => {
+                DestroyWindow(hwnd);
+            }
+            _ => {}
+        }
+        if !(matches!(cmd, ID_CHECK | ID_UPDATE) && update::busy()) {
+            return;
+        }
+    }
+}
+
+/// Build the menu, show it at `pt` and return the chosen command (0: none).
+unsafe fn track(hwnd: HWND, pt: POINT) -> usize {
     let m = CreatePopupMenu();
     let check = if app::enabled() { MF_CHECKED } else { 0 };
     AppendMenuW(m, MF_STRING | check, ID_TOGGLE, wide(t("Tiếng Việt", "Vietnamese")).as_ptr());
@@ -304,8 +343,6 @@ unsafe fn menu(hwnd: HWND) {
         AppendMenuW(m, MF_STRING, ID_RESTART, wide(t("Khởi động lại", "Restart")).as_ptr());
     }
     AppendMenuW(m, MF_STRING, ID_QUIT, wide(t("Thoát", "Quit")).as_ptr());
-    let mut pt = POINT { x: 0, y: 0 };
-    GetCursorPos(&mut pt);
     let icons = menu_icons(m, pt);
     // without these two the menu does not close when clicking elsewhere
     SetForegroundWindow(hwnd);
@@ -315,17 +352,7 @@ unsafe fn menu(hwnd: HWND) {
     for b in icons {
         DeleteObject(b);
     }
-    match cmd as usize {
-        ID_TOGGLE => app::toggle(),
-        ID_SETTINGS => settings_ui::open(),
-        ID_UPDATE => update::click(),
-        ID_CHECK => update::check_from_menu(),
-        ID_RESTART => restart_now(hwnd),
-        ID_QUIT => {
-            DestroyWindow(hwnd);
-        }
-        _ => {}
-    }
+    cmd as usize
 }
 
 /// The new copy waits up to 3 s for this one to let go of the mutex (`already_running`).

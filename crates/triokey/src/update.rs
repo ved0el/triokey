@@ -485,8 +485,15 @@ pub fn check_from_menu() {
 /// Settings button: check now, whatever `auto_update` says.
 pub fn check_now() {
     if let Some(tx) = TX.get() {
+        // before the send, so the updater's answer cannot come first; no notice: the tray menu reads it when it reopens
+        state().status = Status::Checking;
         let _ = tx.send(false);
     }
+}
+
+/// A check or a download runs: the tray menu that started it stays open.
+pub fn busy() -> bool {
+    matches!(state().status, Status::Checking | Status::Downloading)
 }
 
 /// Tray thread: the user clicked the notification, the menu item or the settings window's link.
@@ -497,6 +504,7 @@ pub fn click() {
     let Some((_, install)) = state().pending.clone() else { return };
     if install {
         if let Some(tx) = TX.get() {
+            state().status = Status::Downloading;
             let _ = tx.send(true);
         }
     } else if admin::is_elevated() {
@@ -694,11 +702,11 @@ pub(crate) mod tests {
         // the item names a waiting or installed version; any other answer is a grayed line under it
         assert_eq!(menu_status(false), None);
         pretend(None, Status::Downloading);
-        assert_eq!(menu_status(false), Some("Đang tải bản mới…".into()));
+        assert_eq!((menu_status(false), busy()), (Some("Đang tải bản mới…".into()), true));
         pretend(Some(("0.3.0", false)), Status::Waiting("0.3.0".into()));
         state().installed = Some("0.3.0".into());
         state().status = Status::Installed("0.3.0".into());
-        assert_eq!(menu_status(true), None);
+        assert_eq!((menu_status(true), busy()), (None, false));
         assert_eq!((waiting(), ready()), (Some("0.3.0".into()), Some("0.3.0".into())));
         assert_eq!((menu_label(false), menu_label(true)), (Some("Khởi động lại để cập nhật lên 0.3.0".into()), Some("Restart to update to 0.3.0".into())));
         pretend(None, Status::Latest);
