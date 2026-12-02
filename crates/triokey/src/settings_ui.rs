@@ -118,7 +118,11 @@ fn tr(vi: &'static str, en: &'static str) -> &'static str {
 }
 
 fn update_link() -> &'static str {
-    tr("Cập nhật tại đây", "Update here")
+    if update::ready().is_some() {
+        tr("Khởi động lại để cập nhật", "Restart to update")
+    } else {
+        tr("Cập nhật tại đây", "Update here")
+    }
 }
 
 /// Alt+Z is the same key on every keyboard; only "none" has words.

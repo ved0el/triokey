@@ -19,8 +19,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use minisign_verify::{PublicKey, Signature};
 use windows_sys::Win32::Networking::WinHttp::*;
-use windows_sys::Win32::System::SystemInformation::GetTickCount;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK, SW_SHOWNORMAL};
 
@@ -37,13 +35,11 @@ const RELEASES_URL: &str = triokey_shared::RELEASES;
 const HOSTS: [&str; 3] = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 const FILE: &str = "triokey.exe";
 const NEW: &str = "triokey.new.exe";
-/// Not `*.exe`, so a double click cannot start the previous version by mistake.
+/// The running image's name once the new file has taken `triokey.exe`; deleted at the next start. Not `*.exe`, so a
+/// double click cannot start the previous version by mistake.
 const OLD: &str = "triokey.exe.old";
 /// The name 0.4.1 and earlier gave the previous version: still repaired and cleaned up.
 const LEGACY_OLD: &str = "triokey.old.exe";
-/// After an install TrioKey restarts itself once no key or mouse input came for this long, so a word being typed is
-/// never cut (docs/ARCHITECTURE.md, 9.4 Swap and repair).
-const IDLE: Duration = Duration::from_secs(2);
 const MAX_SIG: usize = 4096;
 const MAX_EXE: usize = 20 << 20;
 const MAX_HOPS: usize = 5;
@@ -192,18 +188,18 @@ fn repair(dir: &Path) {
     }
 }
 
-/// `triokey.old.exe` (the previous version as 0.4.1 and earlier named it) becomes `triokey.exe.old`, or goes when that
-/// already exists.
-fn keep_legacy(dir: &Path) {
-    let legacy = dir.join(LEGACY_OLD);
-    if legacy.exists() && (dir.join(OLD).exists() || fs::rename(&legacy, dir.join(OLD)).is_err()) {
-        let _ = fs::remove_file(&legacy);
+/// At start: a download cut short and the previous version (under either name) go. The previous version's image is
+/// locked while it still runs, so that delete fails harmlessly then and is tried again later (`spawn`). Only called
+/// before this run installs anything, when `triokey.exe` exists (this process was started from it).
+fn tidy(dir: &Path) {
+    for f in [NEW, OLD, LEGACY_OLD] {
+        let _ = fs::remove_file(dir.join(f));
     }
 }
 
 /// Step 3: write the verified bytes into `dir` (the running exe's folder), then swap:
-/// `triokey.exe` becomes `triokey.exe.old` (Windows lets a running image be renamed) and the
-/// new file takes its name.
+/// `triokey.exe` becomes `triokey.exe.old` (Windows lets a running image be renamed, not deleted) and the
+/// new file takes its name. It runs from the next start, or when the user clicks Restart.
 ///
 /// The new file is created without sharing and flushed to disk before it is closed, so nothing
 /// else can open it while it is written.
@@ -367,8 +363,8 @@ struct State {
     /// A newer version, verified but not installed yet, and whether a click installs it (else
     /// the click leads to the releases page).
     pending: Option<(String, bool)>,
-    /// Installed in this run; active from the next start. One install per run: the running
-    /// image now is `triokey.exe.old` and stays locked until exit.
+    /// Installed in this run; runs from the next start, or now on a click (`click` restarts). One install per run: the
+    /// running image now is `triokey.exe.old` and stays locked until exit.
     installed: Option<String>,
     /// Shown in the settings window, as data: worded at display time, in the language of that moment.
     status: Status,
@@ -425,10 +421,7 @@ impl Status {
             Status::Unusable(e) => p("Có bản phát hành mới nhưng chưa dùng được: ", "A new release exists but cannot be used: ") + e.text(en) + ".",
             Status::Waiting(v) => p(&format!("Có bản mới v{v}."), &format!("Version {v} is available.")),
             Status::InstallFailed(v, e) => p(&format!("Có bản {v} nhưng chưa cài được: "), &format!("Version {v} could not be installed: ")) + e.text(en) + ".",
-            Status::Installed(v) => p(
-                &format!("Đã cập nhật lên {v}; TrioKey tự khởi động lại khi bạn ngừng gõ."),
-                &format!("Updated to {v}; TrioKey restarts itself once you stop typing."),
-            ),
+            Status::Installed(v) => p(&format!("Đã tải bản {v}."), &format!("Version {v} is downloaded.")),
         }
     }
 }
@@ -446,10 +439,16 @@ pub fn status(en: bool) -> String {
     state().status.text(en)
 }
 
-/// The newer version waiting for a click (installs it, or opens the download page), if any: the
+/// The newer version waiting for a click (installs it, opens the download page, or restarts into it), if any: the
 /// settings window puts its link after the status while this is Some.
 pub fn waiting() -> Option<String> {
-    state().pending.as_ref().map(|(v, _)| v.clone())
+    let s = state();
+    s.installed.clone().or_else(|| s.pending.as_ref().map(|(v, _)| v.clone()))
+}
+
+/// The version installed in this run, which a restart starts.
+pub fn ready() -> Option<String> {
+    state().installed.clone()
 }
 
 /// Tray thread: the notification to show, once.
@@ -459,6 +458,9 @@ pub fn take_balloon() -> Option<(String, String)> {
 
 /// Tray menu item, only while a newer version waits.
 pub fn menu_label(en: bool) -> Option<String> {
+    if let Some(v) = ready() {
+        return Some(triokey_shared::pick(en, &format!("Khởi động lại để cập nhật lên {v}"), &format!("Restart to update to {v}")).into());
+    }
     state().pending.as_ref().map(|(v, click)| match (*click, en) {
         (true, false) => format!("Có bản {v} — bấm để cập nhật"),
         (false, false) => format!("Có bản {v} — mở trang tải về"),
@@ -482,6 +484,9 @@ pub fn check_now() {
 
 /// Tray thread: the user clicked the notification, the menu item or the settings window's link.
 pub fn click() {
+    if ready().is_some() {
+        return tray::restart();
+    }
     let Some((_, install)) = state().pending.clone() else { return };
     if install {
         if let Some(tx) = TX.get() {
@@ -498,15 +503,6 @@ pub fn click() {
     } else {
         unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(RELEASES_URL).as_ptr(), null(), null(), SW_SHOWNORMAL) };
     }
-}
-
-/// Time since the last key or mouse input in this session.
-fn idle() -> Duration {
-    let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    if unsafe { GetLastInputInfo(&mut li) } == 0 {
-        return Duration::ZERO;
-    }
-    Duration::from_millis(unsafe { GetTickCount() }.wrapping_sub(li.dwTime) as u64)
 }
 
 fn now() -> u64 {
@@ -564,18 +560,16 @@ fn run(key: &PublicKey, clicked: bool, manual: bool) {
         _ => Err(Error::NotWritable),
     };
     match result {
-        Ok(()) => {
-            set(|s| {
-                let t = Status::Installed(version.clone()).text(triokey_shared::english());
-                (s.pending, s.status, s.balloon) = (None, Status::Installed(version.clone()), Some(("TrioKey".into(), t)));
-                s.installed = Some(version);
+        // no restart of its own: the person picks the moment (the notification, the menu item or the window's link)
+        Ok(()) => set(|s| {
+            s.balloon = Some(if triokey_shared::english() {
+                (format!("Version {version} is downloaded"), "Click to restart TrioKey and use it.".into())
+            } else {
+                (format!("Đã tải bản {version}"), "Bấm để khởi động lại TrioKey và dùng bản mới.".into())
             });
-            // this thread has nothing left to do in this run (`installed`): wait for a pause, then hand over
-            while idle() < IDLE {
-                std::thread::sleep(Duration::from_millis(500));
-            }
-            tray::restart();
-        }
+            (s.pending, s.status) = (None, Status::Installed(version.clone()));
+            s.installed = Some(version);
+        }),
         Err(Error::NotWritable) => set(|s| {
             s.status = Status::Waiting(version.clone());
             if !known || manual {
@@ -596,21 +590,22 @@ fn run(key: &PublicKey, clicked: bool, manual: bool) {
 /// the user asks for. No key: no thread, no network.
 pub fn spawn() {
     let Some(key) = key() else { return };
-    if mode() != Mode::Notify {
-        // A download cut short goes; the previous version stays as `triokey.exe.old` until the next install, and one
-        // left by 0.4.1 or earlier under its runnable name takes that name. No `repair` here: this process was started
-        // from `triokey.exe`, so that name exists.
-        if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(own_dir) {
-            let _ = fs::remove_file(dir.join(NEW));
-            keep_legacy(dir);
-        }
+    // an elevated copy outside Program Files deletes nothing in its folder
+    let dir = std::env::current_exe().ok().as_deref().and_then(own_dir).map(Path::to_path_buf).filter(|_| mode() != Mode::Notify);
+    if let Some(dir) = &dir {
+        tidy(dir);
     }
     let (tx, rx) = channel();
     let _ = TX.set(tx);
     std::thread::spawn(move || {
         let mut wait = START_DELAY;
         loop {
-            match rx.recv_timeout(wait) {
+            let msg = rx.recv_timeout(wait);
+            // again, before any install: a restart's previous copy may still have held its image a moment ago
+            if let (true, Some(dir)) = (wait == START_DELAY, &dir) {
+                tidy(dir);
+            }
+            match msg {
                 Ok(clicked) => {
                     run(&key, clicked, true);
                     set(|s| {
@@ -675,7 +670,7 @@ pub(crate) mod tests {
     /// What the settings preview shows, set directly: nothing is checked, fetched or announced.
     pub(crate) fn pretend(pending: Option<(&str, bool)>, status: Status) {
         let mut s = state();
-        (s.pending, s.status) = (pending.map(|(v, click)| (v.to_string(), click)), status);
+        (s.pending, s.status, s.installed) = (pending.map(|(v, click)| (v.to_string(), click)), status, None);
     }
 
     #[test]
@@ -685,8 +680,12 @@ pub(crate) mod tests {
         pretend(Some(("0.3.0", false)), w);
         assert_eq!((waiting(), menu_label(false)), (Some("0.3.0".into()), Some("Có bản 0.3.0 — mở trang tải về".into())));
         assert_eq!(menu_label(true), Some("Version 0.3.0 — open the download page".into()));
+        // installed in this run: the menu item, the link and a click restart into it
+        state().installed = Some("0.3.0".into());
+        assert_eq!((waiting(), ready()), (Some("0.3.0".into()), Some("0.3.0".into())));
+        assert_eq!((menu_label(false), menu_label(true)), (Some("Khởi động lại để cập nhật lên 0.3.0".into()), Some("Restart to update to 0.3.0".into())));
         pretend(None, Status::Latest);
-        assert_eq!((waiting(), menu_label(false)), (None, None));
+        assert_eq!((waiting(), menu_label(false), ready()), (None, None, None));
     }
 
     #[test]
@@ -699,7 +698,7 @@ pub(crate) mod tests {
             Status::InstallFailed("9.9.9".into(), Error::Stranded).text(false),
             "Có bản 9.9.9 nhưng chưa cài được: đổi file dở dang: hãy Thoát rồi đổi tên triokey.exe.old thành triokey.exe."
         );
-        assert_eq!(Status::Installed("1.0.0".into()).text(false), "Đã cập nhật lên 1.0.0; TrioKey tự khởi động lại khi bạn ngừng gõ.");
+        assert_eq!(Status::Installed("1.0.0".into()).text(false), "Đã tải bản 1.0.0.");
     }
 
     #[test]
@@ -845,7 +844,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn installs_verified_bytes_and_keeps_the_old_exe() {
+    fn installs_verified_bytes_and_tidies_at_the_next_start() {
         let dir = temp("ok");
         // a leftover from a run that was killed is replaced
         fs::write(dir.join(NEW), "half a download").unwrap();
@@ -864,14 +863,12 @@ pub(crate) mod tests {
         assert_eq!(install(&dir, b"MZ newest"), Ok(()));
         assert_eq!(fs::read(dir.join(OLD)).unwrap(), b"running");
         assert!(!dir.join(LEGACY_OLD).exists());
-        // at start: a leftover under the old name takes the new one, or goes when the new one exists
+        // at the next start only the new exe stays: no previous version under either name, no half download
         fs::write(dir.join(LEGACY_OLD), "older").unwrap();
-        keep_legacy(&dir);
-        assert_eq!((fs::read(dir.join(OLD)).unwrap(), dir.join(LEGACY_OLD).exists()), (b"running".to_vec(), false));
-        fs::remove_file(dir.join(OLD)).unwrap();
-        fs::write(dir.join(LEGACY_OLD), "older").unwrap();
-        keep_legacy(&dir);
-        assert_eq!((fs::read(dir.join(OLD)).unwrap(), dir.join(LEGACY_OLD).exists()), (b"older".to_vec(), false));
+        fs::write(dir.join(NEW), "half a download").unwrap();
+        tidy(&dir);
+        assert_eq!(fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>(), [FILE]);
+        assert_eq!(fs::read(dir.join(FILE)).unwrap(), b"MZ newest");
         // a folder the new file cannot be created in is reported as such
         assert_eq!(install(&dir.join("missing"), EXE), Err(Error::NotWritable));
         fs::remove_dir_all(&dir).unwrap();

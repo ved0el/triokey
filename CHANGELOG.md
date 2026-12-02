@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4 (2026-12-02)
+
+- **Restart to update (Windows):** a downloaded version no longer restarts TrioKey by itself. The notification, the tray menu item `Khởi động lại để cập nhật lên X.Y.Z` and the link in Settings restart into it when you choose; otherwise it runs from the next start. This applies from the update after this version: 0.4.3 still restarts by itself into this one.
+- **Only the new exe is kept:** the previous version (`triokey.exe.old`, or `triokey.old.exe` from 0.4.1) is deleted at the next start instead of being kept as a way back.
+
 ## 0.4.3 (2026-11-27)
 
 - **Restart right after an update (Windows):** the new version starts as soon as there has been no input for 2 s (was 10 s), so it is in use almost at once and still never cuts a word. This needs the updating copy to be 0.4.2 or later; an update from 0.4.1 still applies at the next start.

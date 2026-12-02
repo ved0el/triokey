@@ -194,7 +194,7 @@ swallowed), so where Windows itself switches input languages with Left Alt+Shift
 in the 378 px column (`DrawText` with `DT_CALCRECT | DT_WORDBREAK` in the window's font), and always
 at least one, also when it is empty: the ordinary answers of `Kiểm tra bản mới` (`Đang kiểm tra…`,
 `Đang dùng bản mới nhất.`, `Có bản mới vX.` with its link, `Chưa kiểm tra được: không tải được từ GitHub.`)
-fit one line and never change the window size; only a longer text grows it; while a version waits (`update::waiting()`) the link `Cập nhật tại đây` follows the
+fit one line and never change the window size; only a longer text grows it; while a version waits (`update::waiting()`) the link `Cập nhật tại đây` (`Khởi động lại để cập nhật` once it is installed) follows the
 text on its line, or goes on a line of its own when both do not fit. One hairline in the line
 colour (in the system look `COLOR_BTNTEXT`, so it stays visible in every high-contrast scheme)
 separates the footer: `TrioKey vX.Y.Z` in the dim colour on the left (`triokey_shared::footer`, version from the
@@ -225,7 +225,7 @@ taller than the line, so the focus rectangle (drawn while the keyboard is in use
 The hand cursor comes from `WM_SETCURSOR`. A plain window is not a dialog, so `IsDialogMessageW`
 asks it for the default button on Enter (`DM_GETDEFID`); the window answers with the focused push
 button, so Enter activates a link, `Kiểm tra bản mới` or a developer button like Space does.
-`Cập nhật tại đây` calls `update::click()` (install, or the download page); `GitHub` goes through
+`Cập nhật tại đây` calls `update::click()` (install, the download page, or the restart into an installed version); `GitHub` goes through
 `open_url`, which in the elevated copy shows the address instead (section 8.3).
 
 **Developer mode** (`dev_mode`, off by default). Only while it is on do two push buttons exist, side
@@ -290,7 +290,8 @@ names the language). The menu keeps the system look (section 2.6).
 **Icons.** The menu uses the system's own colour icons, read at run time from the Windows folder (nothing is shipped):
 `Tiếng Việt` gets a plain green check mark while on (`shell32.dll` 16802, with its `MF_CHECKED` state, which screen
 readers report; off it has neither), `Cài đặt…` the Settings app's own gear (`ImmersiveControlPanelSystemSettings.exe` 10, flatter than the shell's gears), the update item the download arrow
-(`imageres.dll` 184; while elevated the UAC shield, 78, as Windows marks actions that need an administrator),
+(`imageres.dll` 184; while elevated the UAC shield, 78, as Windows marks actions that need an administrator; once a
+version is installed, Restart's arrows),
 `Khởi động lại` the circular arrows (`imageres.dll` 1401) and `Thoát` a plain red X (`shell32.dll` 240); check and X
 have no circle around them. The numbers are icon group resource ids, which Microsoft does not document: some exist
 only from Windows 11 (1401 at least), and an id that is
@@ -693,7 +694,7 @@ The macOS app keeps the same files, in the same formats, in `~/Library/Applicati
 Outside that folder TrioKey writes only: the Run value `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\TrioKey`
 (start with Windows, normal mode), the scheduled task `TrioKey` and `%ProgramFiles%\TrioKey\`
 (admin mode, section 8), and `triokey.new.exe` / `triokey.exe.old` next to the running exe during
-an update (section 9).
+an update, until the next start (section 9).
 
 ## 8. Elevated copy
 
@@ -851,16 +852,22 @@ still repaired and deleted). If the second rename fails, the first is undone wit
 second; if that fails too, the status line asks the user to rename `triokey.exe.old` back, and
 the next install attempt does it itself (`repair`). One install per run.
 
-**Restart after an install.** The updater thread then waits until no key or mouse input has come
-for 2 s (`GetLastInputInfo`, polled every 0.5 s): right after the install in practice, yet never in the middle
-of a word, and posts to
-the tray, which restarts the way `Khởi động lại` does (section 2.7): the same path now names the
-new file, since a renamed running image keeps the path it was started from. Only the copies that
-may install can get here, and both may restart (section 8.3). If the new copy does not start,
-the old one keeps running and the new version runs from the next start. `triokey.exe.old` stays
-as a way back until the next install replaces it. Each start deletes a leftover `triokey.new.exe`
-and renames a `triokey.old.exe` left by an older version to `triokey.exe.old` (deleting it when
-that name is taken), only in a build with an update key and not in an elevated copy outside
+**Restart to update.** TrioKey does not restart by itself after an install: the person picks the
+moment, so a word or a window is never cut. The notification (`Đã tải bản X.Y.Z`, "click to restart"),
+the tray item that takes the update item's place (`Khởi động lại để cập nhật lên X.Y.Z`, with Restart's
+icon) and the settings window's link (`Khởi động lại để cập nhật` after `Đã tải bản X.Y.Z.`) all go
+through `update::click`, which posts to the tray; it restarts the way `Khởi động lại` does (section
+2.7), message box included when the new copy does not start: the same path now names the new
+file, since a renamed running image keeps the path it was started from. Only the copies that may
+install can get here, and both may restart (section 8.3). Without the click the new version runs
+from the next start.
+
+**Only the new exe stays.** A running image can be renamed but not deleted, so `triokey.exe.old`
+lives until the next start, which deletes it together with a leftover `triokey.new.exe` and a
+`triokey.old.exe` from 0.4.1 or earlier (`tidy`). A restart's new copy may get the single-instance
+mutex before the old process has let go of its image, so the updater thread tries again at its
+first wake-up, before any check. There is no local way back: a bad release is fixed by a higher
+one (docs/RELEASING.md). Only in a build with an update key and not in an elevated copy outside
 Program Files.
 
 **Check from the menu.** `Kiểm tra bản mới` in the tray menu runs the same check as the settings

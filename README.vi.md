@@ -130,7 +130,7 @@ Như mọi bộ gõ dùng hook, TrioKey thấy mọi phím bạn bấm khi nó c
 
 ## Cập nhật
 
-**Windows.** Khi bật tự động cập nhật (mặc định), TrioKey tải bản mới có chữ ký, kiểm chữ ký rồi thay file exe của chính nó; bản mới chạy từ lần khởi động sau. Bản chạy ở chế độ admin hỏi trước và chỉ cập nhật khi bạn bấm vào thông báo.
+**Windows.** Khi bật tự động cập nhật (mặc định), TrioKey tải bản mới có chữ ký, kiểm chữ ký rồi thay file exe của chính nó; bản mới chạy khi bạn bấm `Khởi động lại để cập nhật` (trong thông báo, menu khay hoặc Cài đặt) hoặc từ lần khởi động sau. Chỉ giữ exe mới: bản cũ bị xoá ở lần khởi động sau. Bản chạy ở chế độ admin hỏi trước và chỉ cập nhật khi bạn bấm vào thông báo.
 
 **macOS.** TrioKey chỉ báo là đã có bản mới. Mỗi bản dựng cần cấp quyền lại, nên hãy cập nhật theo đúng thứ tự:
 

@@ -130,7 +130,7 @@ Like every hook-based input method, TrioKey sees every key you press while it ru
 
 ## Updating
 
-**Windows.** With automatic updates on (default), TrioKey downloads a newer signed version, verifies its signature and replaces its own exe; the new version runs from the next start. The admin-mode copy asks first and updates only when you click the notice.
+**Windows.** With automatic updates on (default), TrioKey downloads a newer signed version, verifies its signature and replaces its own exe; the new version runs when you click `Restart to update` (in the notification, the tray menu or Settings) or from the next start. Only the new exe stays: the previous one is deleted at the next start. The admin-mode copy asks first and updates only when you click the notice.
 
 **macOS.** TrioKey only tells you that a new version is out. Each build needs the permission granted again, so update in this order:
 

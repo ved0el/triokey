@@ -36,9 +36,11 @@ const MENU_ICONS: [(usize, SysIcon); 6] = [
     (ID_SETTINGS, (r"ImmersiveControlPanel\SystemSettings.exe", 10)), // the Settings app's gear
     (ID_UPDATE, (r"System32\imageres.dll", 184)),                     // download arrow
     (ID_CHECK, (r"System32\imageres.dll", 184)),                      // the same, in the update item's place
-    (ID_RESTART, (r"System32\imageres.dll", 1401)),                   // circular arrows (Windows 11)
-    (ID_QUIT, (r"System32\shell32.dll", 240)),                        // red X, no circle
+    (ID_RESTART, ICON_RESTART),
+    (ID_QUIT, (r"System32\shell32.dll", 240)), // red X, no circle
 ];
+/// Circular arrows (Windows 11).
+const ICON_RESTART: SysIcon = (r"System32\imageres.dll", 1401);
 /// The UAC shield, the same one `SHGetStockIconInfo(SIID_SHIELD)` names.
 const ICON_UPDATE_ADMIN: SysIcon = (r"System32\imageres.dll", 78);
 type SysIcon = (&'static str, u16);
@@ -112,7 +114,7 @@ pub fn notify() {
     }
 }
 
-/// Updater thread: a new version was installed and the person paused, start it in place of this one.
+/// Tray thread (`update::click`): a new version was installed and the person asked for it, start it in place of this one.
 pub fn restart() {
     let h = HWND_TRAY.load(Relaxed);
     if !h.is_null() {
@@ -240,8 +242,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         // after an update; if the new copy does not start, this one keeps running and the new version waits for the next start
         WM_APP_RESTART => {
-            if can_restart() && start_copy() {
-                DestroyWindow(hwnd);
+            if can_restart() {
+                restart_now(hwnd);
             }
             0
         }
@@ -314,22 +316,25 @@ unsafe fn menu(hwnd: HWND) {
         ID_SETTINGS => settings_ui::open(),
         ID_UPDATE => update::click(),
         ID_CHECK => update::check_from_menu(),
-        // the new copy waits up to 3 s for this one to let go of the mutex (`already_running`)
-        ID_RESTART if start_copy() => {
-            DestroyWindow(hwnd);
-        }
-        ID_RESTART => {
-            let text = t(
-                "Không khởi động lại được: bản mới của triokey.exe không chạy. TrioKey vẫn chạy tiếp.",
-                "Could not restart: a new copy of triokey.exe did not start. TrioKey keeps running.",
-            );
-            MessageBoxW(null_mut(), wide(text).as_ptr(), wide("TrioKey").as_ptr(), MB_OK | MB_ICONWARNING);
-        }
+        ID_RESTART => restart_now(hwnd),
         ID_QUIT => {
             DestroyWindow(hwnd);
         }
         _ => {}
     }
+}
+
+/// The new copy waits up to 3 s for this one to let go of the mutex (`already_running`).
+unsafe fn restart_now(hwnd: HWND) {
+    if start_copy() {
+        DestroyWindow(hwnd);
+        return;
+    }
+    let text = t(
+        "Không khởi động lại được: bản mới của triokey.exe không chạy. TrioKey vẫn chạy tiếp.",
+        "Could not restart: a new copy of triokey.exe did not start. TrioKey keeps running.",
+    );
+    MessageBoxW(null_mut(), wide(text).as_ptr(), wide("TrioKey").as_ptr(), MB_OK | MB_ICONWARNING);
 }
 
 /// Restart relaunches this exe by its path (docs/ARCHITECTURE.md, 8.3 What an elevated TrioKey must never do): fine
@@ -399,8 +404,11 @@ unsafe fn menu_icons(m: HMENU, at: POINT) -> Vec<HBITMAP> {
         if item == ID_TOGGLE && !app::enabled() {
             continue;
         }
-        // an install that needs the admin's click gets the shield, as Windows marks such actions
-        if item == ID_UPDATE && admin::is_elevated() {
+        // restart into an installed version: Restart's arrows; an install that needs the admin's click: the shield, as
+        // Windows marks such actions
+        if item == ID_UPDATE && update::ready().is_some() {
+            id = ICON_RESTART;
+        } else if item == ID_UPDATE && admin::is_elevated() {
             id = ICON_UPDATE_ADMIN;
         }
         let b = menu_bitmap(dc, id, n);
