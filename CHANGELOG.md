@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5 (2026-12-02)
+
+- **The Windows tray menu shows what the update check is doing:** a grayed line under the update item says `Đang kiểm tra…`, `Đang tải bản mới…`, `Đang dùng bản mới nhất.` or why it failed, so the answer is visible even when Windows hides notifications (Do not disturb). Once a version is downloaded the item itself reads `Khởi động lại để cập nhật lên X.Y.Z`.
+
 ## 0.4.4 (2026-12-02)
 
 - **Restart to update (Windows):** a downloaded version no longer restarts TrioKey by itself. The notification, the tray menu item `Khởi động lại để cập nhật lên X.Y.Z` and the link in Settings restart into it when you choose; otherwise it runs from the next start. This applies from the update after this version: 0.4.3 still restarts by itself into this one.

@@ -281,7 +281,9 @@ the hand cursor and the browser or message box the links open; checklist rows 2a
 ### 2.7 Tray menu
 
 `tray.rs`: `Tiếng Việt` (checked while on) · `Cài đặt…` · the update item while a version waits, else `Kiểm tra bản mới`
-(`Check for updates`, in a build with an update key; section 9) · separator ·
+(`Check for updates`, in a build with an update key; section 9) · the updater's last answer as a grayed line
+(`Đang kiểm tra…`, `Đang tải bản mới…`, `Đang dùng bản mới nhất.`, a failure; none before the first answer and none
+while the update item names the version) · separator ·
 `Khởi động lại` · `Thoát`, in the interface language (`Vietnamese`, `Settings…`, `Restart`, `Quit`). The tooltip
 says `TrioKey: Tiếng Việt`, `TrioKey: Tiếng Anh — đã tắt` or `TrioKey: Tiếng Anh — đang nhường IME Nhật` (in English
 `TrioKey: Vietnamese`, `TrioKey: English — off`, `TrioKey: English — yielding to the Japanese IME`; `ime::cjk_name`
@@ -872,7 +874,9 @@ Program Files.
 
 **Check from the menu.** `Kiểm tra bản mới` in the tray menu runs the same check as the settings
 button, and since the menu has no status line the answer comes as a notification (the status text:
-latest, could not check, or the version found, whose own notification is the one shown).
+latest, could not check, or the version found, whose own notification is the one shown). Windows hides
+notifications under Do not disturb, so the menu says it too: the grayed status line (section 2.7) shows
+`Đang kiểm tra…` and then `Đang tải bản mới…` while a check the person asked for runs, and its answer afterwards.
 
 ### 9.5 What is not protected against
 

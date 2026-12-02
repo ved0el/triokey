@@ -469,6 +469,13 @@ pub fn menu_label(en: bool) -> Option<String> {
     })
 }
 
+/// Tray menu: the last answer of a check, as a grayed line under the update item (notifications may be hidden, by Do not
+/// disturb for one). None while there is none, or the item itself names the version.
+pub fn menu_status(en: bool) -> Option<String> {
+    let s = state();
+    (!matches!(s.status, Status::None | Status::Waiting(_) | Status::Installed(_))).then(|| s.status.text(en))
+}
+
 /// Tray menu `Kiểm tra bản mới`: check now, and say the answer in a notification.
 pub fn check_from_menu() {
     state().announce = true;
@@ -534,6 +541,9 @@ fn run(key: &PublicKey, clicked: bool, manual: bool) {
     if known && !manual {
         // verified and announced earlier in this run: no second download until the user acts
         return;
+    }
+    if manual {
+        set(|s| s.status = Status::Downloading);
     }
     let (version, bytes) = match verified(key, VERSION, &sig, &mut http_get) {
         Ok(release) => release,
@@ -681,7 +691,14 @@ pub(crate) mod tests {
         assert_eq!((waiting(), menu_label(false)), (Some("0.3.0".into()), Some("Có bản 0.3.0 — mở trang tải về".into())));
         assert_eq!(menu_label(true), Some("Version 0.3.0 — open the download page".into()));
         // installed in this run: the menu item, the link and a click restart into it
+        // the item names a waiting or installed version; any other answer is a grayed line under it
+        assert_eq!(menu_status(false), None);
+        pretend(None, Status::Downloading);
+        assert_eq!(menu_status(false), Some("Đang tải bản mới…".into()));
+        pretend(Some(("0.3.0", false)), Status::Waiting("0.3.0".into()));
         state().installed = Some("0.3.0".into());
+        state().status = Status::Installed("0.3.0".into());
+        assert_eq!(menu_status(true), None);
         assert_eq!((waiting(), ready()), (Some("0.3.0".into()), Some("0.3.0".into())));
         assert_eq!((menu_label(false), menu_label(true)), (Some("Khởi động lại để cập nhật lên 0.3.0".into()), Some("Restart to update to 0.3.0".into())));
         pretend(None, Status::Latest);

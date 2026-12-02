@@ -295,6 +295,10 @@ unsafe fn menu(hwnd: HWND) {
     } else if update::available() {
         AppendMenuW(m, MF_STRING, ID_CHECK, wide(t("Kiểm tra bản mới", "Check for updates")).as_ptr());
     }
+    // what the check said (checking, downloading, latest, failed), grayed: the menu is seen when a notification is not
+    if let Some(status) = update::menu_status(english()) {
+        AppendMenuW(m, MF_STRING | MF_GRAYED, 0, wide(&status).as_ptr());
+    }
     AppendMenuW(m, MF_SEPARATOR, 0, null());
     if can_restart() {
         AppendMenuW(m, MF_STRING, ID_RESTART, wide(t("Khởi động lại", "Restart")).as_ptr());
